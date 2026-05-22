@@ -20,6 +20,7 @@ BOSS直聘自动化求职工具，专为 Claude Code 设计的 skill。可在 zh
 - **个性化消息生成** — 根据 JD 和简历自动撰写 150-250 字针对性介绍
 - **批量处理** — 支持多岗位连续发送，每城市处理 5-10 个最相关职位
 - **ContentEditable 适配** — 正确处理 BOSS直聘聊天输入框（`[contenteditable=true]` DIV，非 textarea）
+- **投递去重** — 记录所有已投递岗位到 `applied-jobs.json`，自动跳过重复职位，永不重复投递
 
 ## 前置条件
 
@@ -164,10 +165,12 @@ boss-bot/
 ├── SKILL.md                       # Claude Code skill 定义文件
 ├── README.md                      # 本文件
 ├── .gitignore
+├── applied-jobs.json              # 已投递岗位记录（自动去重）
 ├── scripts/
 │   ├── vue-click.js               # Vue-safe 点击工具
 │   ├── extract-jobs.js            # 岗位提取与详情读取
-│   └── chat-send.js               # 聊天发送工具
+│   ├── chat-send.js               # 聊天发送工具
+│   └── tracker.js                 # 投递记录追踪与去重
 ├── references/
 │   ├── boss-patterns.md           # DOM 模式参考
 │   └── message-templates.md       # 简历与消息模板

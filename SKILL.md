@@ -68,13 +68,16 @@ BOSS直聘是 Vue.js 应用。**简单 `.click()` 不会触发 Vue 事件处理�
 ```
 1. 导航到搜索结果页
 2. 获取职位列表 (evaluate → listDevJobs())
-3. Vue-click 职位 → 打开详情面板
-4. 读取 .job-detail-body → 获取职位描述
-5. Vue-click "立即沟通" (A.op-btn-chat)
-6. 导航到 https://www.zhipin.com/web/geek/chat
-7. Vue-click .friend-content → 打开第一条对话
-8. fill [contenteditable=true] → 填写消息
-9. evaluate → 点击发送按钮 (BUTTON.btn-send)
+3. 读取 applied-jobs.json，过滤已投递岗位
+4. Vue-click 职位 → 打开详情面板
+5. 读取 .job-detail-body → 获取职位描述
+6. 检查 href 是否已投递（双重检查，防止误投）
+7. Vue-click "立即沟通" (A.op-btn-chat)
+8. 导航到 https://www.zhipin.com/web/geek/chat
+9. Vue-click .friend-content → 打开第一条对话
+10. fill [contenteditable=true] → 填写消息
+11. evaluate → 点击发送按钮 (BUTTON.btn-send)
+12. 将岗位信息写入 applied-jobs.json（记录已投递）
 ```
 
 ### Step 1: 搜索
@@ -204,11 +207,85 @@ print(result.stdout)
 
 ## 批量处理策略
 
-1. 优先处理最匹配的职位 (AI > 后端 > 全栈 > 前端)
-2. 按城市顺序: 北京 → 上海 → 广州 → 深圳
-3. 每城市处理 5-10 个最相关职位
-4. 只对有明确"远程"标签的开发岗位发消息
-5. 跳过非技术岗
+1. **每次运行前**先读取 `applied-jobs.json`，后续只用 `filterNewJobs()` 返回的新岗位
+2. 优先处理最匹配的职位 (AI > 后端 > 全栈 > 前端)
+3. 按城市顺序: 北京 → 上海 → 广州 → 深圳
+4. 每城市处理 5-10 个最相关职位
+5. 只对有明确"远程"标签的开发岗位发消息
+6. 跳过非技术岗
+7. **每发送成功一条，立即写入 `applied-jobs.json`**，防止进程中断导致重复投递
+
+## 投递记录与去重
+
+已投递的岗位记录在 `applied-jobs.json`，格式如下：
+
+```json
+[
+  {
+    "name": "AI产品工程师-远程办公",
+    "href": "/job_detail/412af0472cb14f8e0nZ62ty-EltT.html",
+    "company": "敬衡",
+    "appliedAt": "2026-05-22T11:48:00.000Z"
+  }
+]
+```
+
+以 `href` 作为唯一键判断是否投过。
+
+### 步骤 2.5: 过滤已投递岗位
+
+搜索出岗位列表后，先读取 `applied-jobs.json`，过滤掉已投递的：
+
+```bash
+SKILL_DIR="/path/to/boss-bot"
+
+# 读取已投递记录
+APPLIED=$(cat "$SKILL_DIR/applied-jobs.json")
+
+# 在 evaluate 中调用 filterNewJobs
+python3 -c "
+import json, subprocess
+with open('$SKILL_DIR/scripts/extract-jobs.js') as f:
+    code = f.read()
+with open('$SKILL_DIR/scripts/tracker.js') as f:
+    code += f.read()
+code += \"; filterNewJobs(listDevJobs(), $APPLIED);\"
+payload = json.dumps({'action':'evaluate','args':{'code':code},'session':'boss-search'})
+result = subprocess.run(['curl','-s','-X','POST','http://127.0.0.1:10086/command',
+  '-H','Content-Type: application/json','-d',payload], capture_output=True, text=True)
+print(result.stdout)
+"
+```
+
+### 步骤 12: 发送成功后记录
+
+消息发送成功后，将岗位信息追加到 `applied-jobs.json`。**不要在 bash 中用 sed/jq 拼接 JSON**，而是读取原文件、构造新数组、整文件写入：
+
+```bash
+SKILL_DIR="/path/to/boss-bot"
+
+python3 -c "
+import json
+data = json.load(open('$SKILL_DIR/applied-jobs.json'))
+data.append({
+    'name': '岗位名称',
+    'href': '/job_detail/xxx.html',
+    'company': '公司名',
+    'appliedAt': '$(date -u +%Y-%m-%dT%H:%M:%SZ)'
+})
+json.dump(data, open('$SKILL_DIR/applied-jobs.json', 'w'), ensure_ascii=False, indent=2)
+print('recorded')
+"
+```
+
+### 去重检查（发送前确认）
+
+在点击"立即沟通"之前，可通过 href 检查是否已投递。`scripts/tracker.js` 提供：
+
+- `isApplied(href, existingData)` — 检查单条
+- `filterNewJobs(jobsJson, existingData)` — 批量过滤
+- `appliedSummary(jobsJson, existingData)` — 统计摘要
+- `markAppliedEntry(name, href, company, existingData)` — 生成更新后的数据
 
 ## 常见错误速查
 
