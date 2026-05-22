@@ -1,0 +1,5 @@
+# Redis dump
+dump.rdb
+
+# macOS
+.DS_Store
